@@ -293,9 +293,11 @@ class Events
     }
 
     /** 移除 Email 與類似金鑰的長字串，並避免文字被 Discord 當成格式。 */
-    public static function clean($text): string
+    public static function clean($text, bool $lines = false): string
     {
-        $text = trim(preg_replace('/\s+/u', ' ', html_entity_decode(html_entity_decode(strip_tags((string) $text), ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8')) ?? '');
+        $text = html_entity_decode(html_entity_decode(strip_tags((string) $text), ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8');
+        // 保留換行時整段一起遮蔽，密碼寫在下一行也擋得到。
+        $text = trim(($lines ? preg_replace(['/\s*\R\s*/u', '/[^\S\n]+/u'], ["\n", ' '], $text) : preg_replace('/\s+/u', ' ', $text)) ?? '');
         $text = preg_replace('/[^\s@<>"\'(]+@[^\s@<>"\')]+/u', '（Email 已隱藏）', $text);
         $text = preg_replace('/(\bpassword|\bpasswd|\bpwd|\btoken|\bsecret|\bapi[_ -]?key|密碼|金鑰|權杖)(["\']?\s*(?:[:=：]|是|為)\s*)\S+/iu', '$1$2（已隱藏）', $text);
         $text = preg_replace('/[A-Za-z0-9_\-+\/=]{32,}/', '（已隱藏）', $text);
@@ -314,9 +316,17 @@ class Events
         if (!Notifier::option('show_message')) {
             return '';
         }
-        $text = self::clean($text);
+        $text = self::clean($text, true);
+        if (mb_strlen($text) > 160) {
+            $text = rtrim(mb_substr($text, 0, 160), '\\') . '…';
+        }
+        $rows = explode("\n", $text);
+        if (count($rows) > 8) {
+            $rows = array_merge(array_slice($rows, 0, 8), ['…']);
+        }
 
-        return mb_strlen($text) > 160 ? rtrim(mb_substr($text, 0, 160), '\\') . '…' : $text;
+        // 行首的 # 與 - 會被 Discord 當成標題或清單。
+        return preg_replace('/^(?=[#-])/m', '\\\\', implode("\n", $rows));
     }
 
     private static function person($id): array

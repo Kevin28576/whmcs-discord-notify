@@ -67,6 +67,9 @@ class Notifier
         return !in_array($id, explode(',', self::settings()['disabled'] ?? ''), true);
     }
 
+    /** 這次請求中已排入、還沒送出的收款通知。帳單接著付清時併入付款通知，不重複發送。 */
+    private static array $receipts = [];
+
     /** 由 hook 呼叫。任何錯誤都不能影響 WHMCS 原本的流程。 */
     public static function handle(string $id, $vars): void
     {
@@ -79,7 +82,19 @@ class Notifier
             if ($fields === null) {
                 return;
             }
-            self::queue($event['group'], self::embed($event, $fields), (bool) $event['urgent']);
+            $link = $fields['_link'] ?? '';
+            $receipt = $id === 'InvoicePaid' ? self::$receipts[$link] ?? null : null;
+            if ($receipt) {
+                // 分次付款時，最後一筆的金額和帳單金額不同，另外列出。
+                $fields += ['本次收款' => $receipt['amount'] === ($fields['帳單金額'] ?? '') ? '' : $receipt['amount'], '交易編號' => $receipt['transid']];
+            }
+            $row = self::queue($event['group'], self::embed($event, $fields), (bool) $event['urgent']);
+            if ($receipt) {
+                Capsule::connection()->delete('DELETE FROM ' . self::QUEUE . ' WHERE id = ?', [$receipt['row']]);
+                unset(self::$receipts[$link]);
+            } elseif ($id === 'AddTransaction' && $fields['_subject'] === '已收款' && $fields['帳單編號'] !== '') {
+                self::$receipts[$link] = ['row' => $row, 'amount' => $fields['金額'], 'transid' => $fields['交易編號']];
+            }
         } catch (Throwable $e) {
             self::recordError("{$id}：" . $e->getMessage());
         }
@@ -197,7 +212,7 @@ class Notifier
         return str_starts_with($url, 'http') ? "{$url}/{$folder}/" : '';
     }
 
-    public static function queue(string $group, array $embed, bool $urgent): void
+    public static function queue(string $group, array $embed, bool $urgent): int
     {
         Capsule::connection()->insert(
             'INSERT INTO ' . self::QUEUE . ' (grp, payload, urgent, attempts, next_attempt, created) VALUES (?, ?, ?, 0, 0, ?)',
@@ -217,6 +232,8 @@ class Notifier
                 self::flush(3);
             });
         }
+
+        return (int) Capsule::connection()->getPdo()->lastInsertId();
     }
 
     /** 送出佇列中的通知。沒送成功的留在佇列，由 WHMCS 排程補送。 */

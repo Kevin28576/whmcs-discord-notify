@@ -9,6 +9,7 @@ namespace WHMCS\Database {
         public function insert($sql, $b = []) { return (bool) $this->q($sql, $b); }
         public function update($sql, $b = []) { return $this->q($sql, $b)->rowCount(); }
         public function delete($sql, $b = []) { return $this->q($sql, $b)->rowCount(); }
+        public function getPdo() { return self::$pdo; }
         public function statement($sql, $b = []) { return (bool) $this->q($sql, $b); }
     }
 }
@@ -152,6 +153,11 @@ namespace {
     ok(array_diff(Events::STATUS, $colored) === [], '每種狀態都有顏色：' . implode('、', array_diff(Events::STATUS, $colored)));
     ok(count($colored) === count(array_unique($colored)), '狀態顏色不重複');
     $base = ['notice' => 'n', 'title' => '{subject}', 'label' => 'l', 'color' => 1];
+    $excerpt = (new ReflectionMethod(Events::class, 'excerpt'))->getClosure(null);
+    ok($excerpt("帳單編號：1\r\n匯款金額：NT\$100\n\n備註：  測試") === "帳單編號：1\n匯款金額：NT\$100\n備註： 測試", '摘要保留換行');
+    ok(!str_contains($excerpt("密碼：\nAbc12345"), 'Abc12345'), '下一行的密碼也要遮住');
+    ok($excerpt("# 標題\n- 清單") === "\\# 標題\n\\- 清單", '行首符號不變成格式');
+    ok(count(explode("\n", $excerpt(implode("\n", range(1, 20))))) === 9, '摘要最多 8 行');
     $x = Notifier::embed($base, ['_subject' => 's', '_description' => '內文', '帳單金額' => 'NT$689 TWD', '帳單狀態' => '未付款', '原因' => "a\\_b ```\x1b[31m\n@everyone", '客戶編號' => '#7']);
     ok($x['description'] === "```ansi\n帳單金額  \x1b[1mNT\$689 TWD\x1b[0m\n帳單狀態  \x1b[1m\x1b[38;2;247;190;104m未付款\x1b[0m\n原因　　  \x1b[1m\x1b[38;2;255;133;148ma_b ''' [31m @everyone\x1b[0m\n```\n內文", '上色區塊 ' . json_encode($x['description']));
     ok(array_column($x['fields'], 'name') === ['客戶編號'], '重點欄位不重複列出');
@@ -179,6 +185,22 @@ namespace {
     ok(str_contains(json_encode($sent[0][1], JSON_UNESCAPED_UNICODE), '庫存不足'), '失敗原因');
     $sent = []; $fire('InvoicePaid', ['invoiceid' => 2001]); Notifier::flush();
     ok(!isset($sent[0][1]['content']), '一般通知不標記');
+
+    // 收款後帳單接著付清：只發付款通知，交易編號併入
+    $texts = function () use ($queue) { return array_map(fn ($q) => json_encode(json_decode($q->payload), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $queue()); };
+    $pay = ['userid' => 7, 'invoiceid' => 2001, 'amountin' => 549, 'gateway' => 'banktransfer', 'transid' => '12345-20261223'];
+    $db->exec('DELETE FROM mod_discordnotify_queue');
+    $fire('AddTransaction', $pay); $fire('InvoicePaid', ['invoiceid' => 2001]); $t = $texts();
+    ok(count($t) === 1 && str_contains($t[0], '已完成付款') && str_contains($t[0], '12345-20261223') && !str_contains($t[0], '本次收款'), '付清只發一則');
+    $db->exec('DELETE FROM mod_discordnotify_queue');
+    $fire('AddTransaction', ['amountin' => 49, 'transid' => ''] + $pay); $fire('InvoicePaid', ['invoiceid' => 2001]); $t = $texts();
+    ok(count($t) === 1 && str_contains($t[0], '本次收款') && !str_contains($t[0], '交易編號'), '最後一筆分次付款列出本次收款');
+    $db->exec('DELETE FROM mod_discordnotify_queue');
+    $fire('AddTransaction', $pay); ok(count($texts()) === 1, '部分付款仍通知');
+    $fire('AddTransaction', ['invoiceid' => 2002] + $pay); $fire('InvoicePaid', ['invoiceid' => 2001]); ok(count($texts()) === 2, '不影響其他帳單');
+    $db->exec('DELETE FROM mod_discordnotify_queue');
+    $fire('AddTransaction', ['invoiceid' => 0] + $pay); $fire('AddTransaction', ['amountout' => 549, 'amountin' => 0] + $pay); $fire('InvoicePaid', ['invoiceid' => 2001]); ok(count($texts()) === 3, '無帳單收款與退款不合併');
+    $db->exec('DELETE FROM mod_discordnotify_queue');
 
     // 失敗處理
     foreach ([[0, ''], [500, ''], [404, '']] as $reply) { $fire('InvoicePaid', ['invoiceid' => 2001]); Notifier::flush(); $q = $queue(); ok(count($q) === 1 && $q[0]->attempts == 1 && $q[0]->next_attempt > time(), "錯誤 {$reply[0]} 會保留重試"); $db->exec('DELETE FROM mod_discordnotify_queue'); }
