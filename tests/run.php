@@ -87,6 +87,7 @@ namespace {
     foreach (Events::all() as $id => $event) {
         $db->exec('DELETE FROM mod_discordnotify_queue');
         $v = $vars;
+        if ($id === 'TicketStatusChange') $v['status'] = 'On Hold';
         if ($id === 'AdminLoginFailed') $v['description'] = 'Failed Admin Login Attempt - Username: PIIPASS';
         if ($id === 'EmailFailed') $v['description'] = 'Email Sending Failed - connect error to pii@example.com';
         Notifier::handle($id, $v);
@@ -199,6 +200,11 @@ namespace {
     ok($GLOBALS['tokens'] === 1, '檢查 token');
     ok(!str_contains($html, 'abc-DEF_1') && !str_contains($html, 'zzz'), '頁面不顯示 Webhook');
     ok(substr_count($html, 'name="event[') === count(Events::all()), '列出所有項目');
+    $db->exec('DELETE FROM mod_discordnotify_queue'); $db->exec("UPDATE tbltickets SET status = 'Answered' WHERE id = 4");
+    $fire('TicketAdminReply', ['ticketid' => 4, 'admin' => 'Alex', 'message' => 'x']); $fire('TicketStatusChange', ['ticketid' => 4, 'status' => 'Answered']); ok(count($queue()) === 1, '回覆時不重複通知狀態');
+    $fire('TicketStatusChange', ['ticketid' => 4, 'status' => 'Closed']); ok(count($queue()) === 2, '不同狀態仍會通知');
+    $fire('TicketStatusChange', ['ticketid' => 5, 'status' => 'Answered']); ok(count($queue()) === 3, '其他客服單仍會通知');
+    $db->exec('DELETE FROM mod_discordnotify_queue'); $db->exec("UPDATE tbltickets SET status = 'Open' WHERE id = 4");
     $sent = []; $fire('InvoicePaid', ['invoiceid' => 2001]); $fire('TicketOpen', ['ticketid' => 4]); $fire('InvoiceUnpaid', ['invoiceid' => 2001]); Notifier::flush();
     ok(count($sent) === 2 && in_array($b, array_column($sent, 0)) && in_array($a, array_column($sent, 0)), '分頻道傳送且關閉的不送');
     $sent = []; $r = discordnotify_test(); ok(count($r) === 2 && $r[0][0] && count($sent) === 2, '測試通知');

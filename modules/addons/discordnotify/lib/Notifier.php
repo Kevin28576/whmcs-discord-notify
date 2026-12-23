@@ -206,7 +206,8 @@ class Notifier
         if (!self::$scheduled) {
             self::$scheduled = true;
             register_shutdown_function(static function (): void {
-                // 先把頁面送給使用者，再連線到 Discord。
+                // 先把頁面送給使用者，再連線到 Discord。工作階段也要先關閉，否則使用者的下一頁會等到這裡結束。
+                session_write_close();
                 foreach (['litespeed_finish_request', 'fastcgi_finish_request'] as $finish) {
                     if (function_exists($finish)) {
                         $finish();

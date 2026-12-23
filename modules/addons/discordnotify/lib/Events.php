@@ -135,6 +135,9 @@ class Events
 
     const CYCLES = ['Free Account' => '免費', 'One Time' => '一次性', 'Monthly' => '月繳', 'Quarterly' => '季繳', 'Semi-Annually' => '半年繳', 'Annually' => '年繳', 'Biennially' => '兩年繳', 'Triennially' => '三年繳'];
 
+    /** @var array<int, string> 這次操作中已發出回覆通知的客服單，以及通知裡顯示的狀態 */
+    private static array $replied = [];
+
     /** @return array<string, array{group: string, label: string, hook: string, color: int, build: callable, urgent?: bool}> */
     public static function all(): array
     {
@@ -184,9 +187,19 @@ class Events
         $add('tickets', self::PURPLE, 'TicketOpen', '客戶開立新客服單', $message);
         $add('tickets', self::PURPLE, 'TicketUserReply', '客戶回覆客服單', $message);
         $add('tickets', self::GRAY, 'TicketOpenAdmin', '管理員開立客服單', $message);
-        $add('tickets', self::GREEN, 'TicketAdminReply', '管理員回覆客服單', fn ($v) => $message($v) + ['回覆者' => self::clean($v['admin'] ?? '')]);
+        $add('tickets', self::GREEN, 'TicketAdminReply', '管理員回覆客服單', function ($v) use ($message) {
+            $fields = $message($v) + ['回覆者' => self::clean($v['admin'] ?? '')];
+            self::$replied[(int) ($v['ticketid'] ?? 0)] = $fields['狀態'] ?? '';
+
+            return $fields;
+        });
         $add('tickets', self::GRAY, 'TicketAddNote', '客服單新增內部備註', fn ($v) => self::ticket($v['ticketid'] ?? 0) + ['管理員' => self::admin($v['adminid'] ?? 0)]);
-        $add('tickets', self::GRAY, 'TicketStatusChange', '客服單狀態變更', fn ($v) => ['狀態' => self::status($v['status'] ?? '')] + self::ticket($v['ticketid'] ?? 0));
+        $add('tickets', self::GRAY, 'TicketStatusChange', '客服單狀態變更', function ($v) {
+            $status = self::status($v['status'] ?? '');
+
+            // 回覆時會一併變更狀態，回覆通知已顯示相同狀態就不再發一則。
+            return $status !== '' && (self::$replied[(int) ($v['ticketid'] ?? 0)] ?? null) === $status ? null : ['狀態' => $status] + self::ticket($v['ticketid'] ?? 0);
+        });
         $add('tickets', self::GRAY, 'TicketClose', '客服單關閉', $ticket);
         $add('tickets', self::YELLOW, 'TicketPriorityChange', '客服單優先順序變更', fn ($v) => ['優先順序' => self::status($v['priority'] ?? '')] + self::ticket($v['ticketid'] ?? 0));
         $add('tickets', self::GRAY, 'TicketDepartmentChange', '客服單轉換部門', fn ($v) => ['部門' => self::department($v['deptid'] ?? 0)] + self::ticket($v['ticketid'] ?? 0));
