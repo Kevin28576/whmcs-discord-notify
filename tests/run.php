@@ -121,6 +121,13 @@ namespace {
     $fire('LogActivity', ['description' => 'Client modified']);
     $fire('ClientEdit', ['userid' => 7, 'email' => 'a@b.c', 'olddata' => ['email' => 'a@b.c']]);
     ok(count($queue()) === 2, '一般紀錄與沒有變動的修改不通知');
+    Notifier::set('recent', '');
+    foreach ([1, 2, 3] as $_) $fire('UserLogin', ['user' => $user]);
+    ok(count($queue()) === 3, '短時間重複登入只通知一次');
+    $_SERVER['REMOTE_ADDR'] = '203.0.113.6'; $fire('UserLogin', ['user' => $user]); ok(count($queue()) === 4, '換 IP 會再通知');
+    Notifier::set('recent', json_encode(array_map(fn () => time() - 1, json_decode(Notifier::settings(true)['recent'], true)))); $fire('UserLogin', ['user' => $user]); ok(count($queue()) === 5, '超過時間會再通知');
+    ok(!str_contains(Notifier::settings(true)['recent'], '203.0.113'), '不保存 IP');
+    $_SERVER['REMOTE_ADDR'] = '203.0.113.5'; $db->exec('DELETE FROM mod_discordnotify_queue WHERE id NOT IN (SELECT id FROM mod_discordnotify_queue ORDER BY id LIMIT 2)');
     // 資料已不存在、或沒有參數時也不可出錯
     $sent = [];
     foreach (array_keys($GLOBALS['hooks']) as $h) $fire($h, []);

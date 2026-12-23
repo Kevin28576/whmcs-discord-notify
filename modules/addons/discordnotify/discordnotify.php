@@ -16,7 +16,7 @@ function discordnotify_config()
     return [
         'name' => 'Discord 員工通知',
         'description' => '將訂單、帳務、客服單、主機、客戶與系統事件傳送到員工的 Discord 頻道。',
-        'version' => '1.3.0',
+        'version' => '1.3.1',
         'author' => 'Kevin28576',
         'language' => 'chinese',
         'fields' => [],

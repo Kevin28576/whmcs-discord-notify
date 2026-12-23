@@ -85,6 +85,21 @@ class Notifier
         }
     }
 
+    /** 同一件事在指定秒數內是否已經通知過。只保留雜湊與時間。 */
+    public static function repeated(string $key, int $seconds): bool
+    {
+        $now = time();
+        $seen = array_filter((array) json_decode(self::settings(true)['recent'] ?? '', true), static fn ($until) => is_int($until) && $until > $now);
+        $hash = substr(hash('sha256', $key), 0, 16);
+        if (isset($seen[$hash])) {
+            return true;
+        }
+        $seen[$hash] = $now + $seconds;
+        self::set('recent', json_encode(array_slice($seen, -200, null, true)));
+
+        return false;
+    }
+
     /** 需要一眼看到的欄位，集中在標題下方並套用文字顏色。 */
     private const HIGHLIGHT = ['訂單金額', '帳單金額', '退款金額', '金額', '佣金', '付款狀態', '帳單狀態', '服務狀態', '狀態', '優先順序', '結果', '原因'];
 
