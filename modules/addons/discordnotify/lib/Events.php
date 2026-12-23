@@ -227,8 +227,8 @@ class Events
         $add('clients', self::GRAY, 'ContactEdit', '聯絡人資料修改', fn ($v) => self::changes($v, $client($v)));
         $add('clients', self::GRAY, 'ContactDelete', '刪除聯絡人', $client);
         $user = fn ($v) => self::user($v['user_id'] ?? $v['userid'] ?? $v['userId'] ?? 0);
-        // 重複送出表單、更換裝置模式都會再觸發一次登入，短時間內只通知一次
-        $add('clients', self::GRAY, 'UserLogin', '客戶登入', fn ($v) => Notifier::repeated('login|' . ($v['user']->id ?? 0) . '|' . self::ip(), 600) ? null : self::user($v['user']->id ?? 0) + ['IP' => self::ip()]);
+        // 重複送出表單、更換裝置模式都會再觸發一次登入，同一人從同一個 IP 登入，24 小時內只通知一次
+        $add('clients', self::GRAY, 'UserLogin', '客戶登入', fn ($v) => Notifier::repeated('login|' . ($v['user']->id ?? 0) . '|' . self::ip(), 86400) ? null : self::user($v['user']->id ?? 0) + ['IP' => self::ip()]);
         $add('clients', self::GRAY, 'UserAdd', '新增登入使用者', $user);
         $add('clients', self::GRAY, 'UserEdit', '登入使用者資料修改', fn ($v) => self::changes($v, $user($v)));
         $add('clients', self::YELLOW, 'UserChangePassword', '登入密碼變更', $user);

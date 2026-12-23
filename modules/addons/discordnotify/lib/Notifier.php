@@ -95,7 +95,7 @@ class Notifier
             return true;
         }
         $seen[$hash] = $now + $seconds;
-        self::set('recent', json_encode(array_slice($seen, -200, null, true)));
+        self::set('recent', json_encode(array_slice($seen, -1000, null, true)));
 
         return false;
     }
