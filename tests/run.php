@@ -191,7 +191,7 @@ namespace {
     $pay = ['userid' => 7, 'invoiceid' => 2001, 'amountin' => 549, 'gateway' => 'banktransfer', 'transid' => '12345-20261223'];
     $db->exec('DELETE FROM mod_discordnotify_queue');
     $fire('AddTransaction', $pay); $fire('InvoicePaid', ['invoiceid' => 2001]); $t = $texts();
-    ok(count($t) === 1 && str_contains($t[0], '已完成付款') && str_contains($t[0], '12345-20261223') && !str_contains($t[0], '本次收款'), '付清只發一則');
+    ok(count($t) === 1 && str_contains($t[0], '已付款') && str_contains($t[0], '12345-20261223') && !str_contains($t[0], '本次收款'), '付清只發一則');
     $db->exec('DELETE FROM mod_discordnotify_queue');
     $fire('AddTransaction', ['amountin' => 49, 'transid' => ''] + $pay); $fire('InvoicePaid', ['invoiceid' => 2001]); $t = $texts();
     ok(count($t) === 1 && str_contains($t[0], '本次收款') && !str_contains($t[0], '交易編號'), '最後一筆分次付款列出本次收款');

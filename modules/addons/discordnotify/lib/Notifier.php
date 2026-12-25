@@ -319,7 +319,7 @@ class Notifier
             return array_sum(array_map(fn ($row) => self::deliver($url, [$row]), $rows));
         }
         self::recordError(match (true) {
-            $status === 0 => '連不到 Discord，稍後會再試。',
+            $status === 0 => '無法連線至 Discord，系統稍後會重試。',
             $status === 401, $status === 404 => 'Webhook 已失效，請在 Discord 重新建立並更新設定。',
             default => "Discord 回傳錯誤 {$status}。",
         });
